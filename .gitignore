@@ -1,0 +1,28 @@
+# ===== 绝对不进 git 的东西 =====
+
+# 钥匙文件：里面有你的 API Key，泄露=别人刷你余额
+.env
+
+# Python 运行时垃圾
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# 虚拟环境（相当于一个独立的工具箱，几百 MB，可在任何机器重建）
+.venv/
+venv/
+
+# 公开数据集：Spider 几百 MB，塞进 git 会把仓库撑爆
+data/benchmark/
+
+# 评测跑出来的中间结果（每次跑都会变，不适合版本管理）
+eval/results/*.json
+eval/results/*.csv
+
+# 编辑器/系统垃圾
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
