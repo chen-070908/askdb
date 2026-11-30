@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>askdb · 用一句话查数据库</title>
+<style>
+  /* ===== 全局 ===== */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #f5f6f8;
+    color: #1f2328;
+    line-height: 1.6;
+  }
+  .wrap {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 48px 20px 80px;
+  }
+
+  /* ===== 标题区 ===== */
+  h1 {
+    font-size: 26px;
+    margin: 0 0 6px;
+    letter-spacing: -0.5px;
+  }
+  .sub {
+    color: #656d76;
+    font-size: 14px;
+    margin: 0 0 32px;
+  }
+
+  /* ===== 输入区 ===== */
+  .ask {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  #q {
+    flex: 1;
+    padding: 13px 16px;
+    font-size: 15px;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+    outline: none;
+    background: #fff;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  #q:focus {
+    border-color: #0969da;
+    box-shadow: 0 0 0 3px rgba(9,105,218,.12);
+  }
+  #btn {
+    padding: 13px 26px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    background: #0969da;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  #btn:hover:not(:disabled) { background: #0757b8; }
+  #btn:disabled { background: #8c959f; cursor: not-allowed; }
+
+  /* ===== 状态提示 ===== */
+  #status {
+    min-height: 22px;
+    font-size: 14px;
+    color: #656d76;
+    margin-bottom: 16px;
+  }
+  #status.error { color: #cf222e; }
+
+  /* ===== 元信息（选了哪个库、写了什么 SQL）===== */
+  #meta {
+    margin-bottom: 18px;
+    font-size: 13px;
+    color: #656d76;
+  }
+  #meta:empty { display: none; }
+  #meta div { margin: 4px 0; }
+  #meta code {
+    background: #eef1f4;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    word-break: break-all;
+    color: #1f2328;
+  }
+
+  /* ===== 结果表格 ===== */
+  #result {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    font-size: 14px;
+  }
+  #result:empty { display: none; }
+  #result th {
+    text-align: left;
+    padding: 11px 14px;
+    background: #f0f2f5;
+    border-bottom: 1px solid #e4e8ec;
+    font-weight: 600;
+    font-size: 13px;
+    color: #424a53;
+  }
+  #result td {
+    padding: 10px 14px;
+    border-bottom: 1px solid #f0f2f5;
+    vertical-align: top;
+  }
+  #result tbody tr:last-child td { border-bottom: none; }
+  #result tbody tr:hover { background: #fafbfc; }
+
+  /* ===== 示例问题 ===== */
+  .examples {
+    margin-top: 26px;
+    font-size: 13px;
+    color: #8c959f;
+  }
+  .examples span {
+    display: inline-block;
+    margin: 4px 8px 0 0;
+    padding: 5px 11px;
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .examples span:hover {
+    border-color: #0969da;
+    color: #0969da;
+  }
+
+  /* ===== 窄屏 ===== */
+  @media (max-width: 600px) {
+    .ask { flex-direction: column; }
+    #btn { width: 100%; }
+    .wrap { padding: 28px 14px 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>askdb</h1>
+  <p class="sub">用一句话问数据库。它自己找库、写 SQL、把结果给你。</p>
+
+  <div class="ask">
+    <input id="q" autocomplete="off" placeholder="比如：有多少个歌手？">
+    <button id="btn">查询</button>
+  </div>
+
+  <div id="status"></div>
+  <div id="meta"></div>
+  <table id="result"></table>
+
+  <div class="examples">
+    试试这些：
+    <span>有多少个歌手？</span>
+    <span>How many singers do we have?</span>
+    <span>今天天气怎么样？</span>
+  </div>
+
+</div>
+
+<script>
+/* ===================== 取页面元素 ===================== */
+const inputEl  = document.getElementById('q');
+const btnEl    = document.getElementById('btn');
+const statusEl = document.getElementById('status');
+const metaEl   = document.getElementById('meta');
+const resultEl = document.getElementById('result');
+
+/* ===================== 工具：防注入 ===================== */
+// 数据库里可能有 < > & 这类字符，直接拼进 HTML 会破坏页面结构，
+// 所以先转义成实体再显示。
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+/* ===================== 主流程 ===================== */
+async function ask() {
+  const question = inputEl.value.trim();
+  if (!question) return;
+
+  // 进入"加载中"状态
+  btnEl.disabled = true;
+  btnEl.textContent = '查询中…';
+  statusEl.className = '';
+  statusEl.textContent = '正在找库、写 SQL、执行…';
+  metaEl.innerHTML = '';
+  resultEl.innerHTML = '';
+
+  try {
+    // 发请求给后端的 /query 接口
+    const resp = await fetch('/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: question })
+    });
+
+    if (!resp.ok) {
+      throw new Error('服务返回状态码 ' + resp.status);
+    }
+
+    const data = await resp.json();
+    render(data);
+
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = '请求失败：' + err.message;
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = '查询';
+  }
+}
+
+/* ===================== 渲染结果 ===================== */
+function render(data) {
+  // 1) 失败：显示错误
+  if (!data.ok) {
+    statusEl.className = 'error';
+    statusEl.textContent = data.error || '查询失败';
+    return;
+  }
+
+  // 2) 成功：先显示状态
+  statusEl.className = '';
+  if (data.message) {
+    statusEl.textContent = data.message;
+  } else {
+    statusEl.textContent = `查到 ${data.rows ? data.rows.length : 0} 行`;
+  }
+
+  // 3) 显示"它选了什么库、写了什么 SQL"
+  let metaHtml = '';
+  if (data.db_id) metaHtml += `<div>它选的库：<code>${escapeHtml(data.db_id)}</code></div>`;
+  if (data.sql)   metaHtml += `<div>生成的 SQL：<code>${escapeHtml(data.sql)}</code></div>`;
+  metaEl.innerHTML = metaHtml;
+
+  // 4) 用 columns + rows 拼表格
+  if (!data.rows || data.rows.length === 0) return;
+
+  let html = '<thead><tr>';
+  (data.columns || []).forEach(col => {
+    html += `<th>${escapeHtml(col)}</th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  data.rows.forEach(row => {
+    html += '<tr>';
+    row.forEach(cell => {
+      html += `<td>${cell === null ? '<i>NULL</i>' : escapeHtml(cell)}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody>';
+
+  resultEl.innerHTML = html;
+}
+
+/* ===================== 事件绑定 ===================== */
+btnEl.addEventListener('click', ask);
+
+// 回车也能查
+inputEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter') ask();
+});
+
+// 点示例问题，自动填进输入框并查询
+document.querySelectorAll('.examples span').forEach(el => {
+  el.addEventListener('click', () => {
+    inputEl.value = el.textContent;
+    ask();
+  });
+});
+</script>
+</body>
+</html>
