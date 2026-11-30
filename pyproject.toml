@@ -1,0 +1,22 @@
+[project]
+name = "askdb"
+version = "0.1.0"
+description = "中文自然语言数据库查询（Text2SQL）—— 说中文，出表格"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "openai>=1.55.0",
+    "python-dotenv>=1.0.1",
+    "sqlglot>=25.0.0",
+    "pymysql>=1.1.1",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
